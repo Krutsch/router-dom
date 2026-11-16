@@ -1,5 +1,11 @@
-import { match as pathToRegexpMatch, pathToRegexp } from "path-to-regexp";
+import {
+  match as pathToRegexpMatch,
+  parse,
+  pathToRegexp,
+} from "path-to-regexp";
 
+const pathEncoder = new TextEncoder();
+const staticPathEncodeRegex = /[^\x21-\x7e]|["#<>?\\`{}]/gu;
 const optionalParamRegex = /\/:([A-Za-z_$][\w$]*)\?/g;
 const optionalTrailingSlashRegex = /\{\/\}\?/g;
 const unnamedWildcardRegex = /\/\*$/;
@@ -71,10 +77,19 @@ export function matchResolvedRoute<T extends RouteDefinition>(
 }
 
 export function createPathToRegexpMatcher(pathname: string): RouteMatcher {
-  const routeMatcher = pathToRegexpMatch(pathname, {
+  let hasEncodedText = false;
+  const tokens = parse(pathname, {
+    encodePath(value) {
+      const encoded = encodeStaticPath(value);
+      hasEncodedText ||= encoded !== value;
+      return encoded;
+    },
+  });
+  const paths = hasEncodedText ? [tokens, pathname] : tokens;
+  const routeMatcher = pathToRegexpMatch(paths, {
     decode: decodeURIComponent,
   });
-  const regexp = pathToRegexp(pathname).regexp;
+  const regexp = pathToRegexp(paths).regexp;
 
   return {
     match(path: string) {
@@ -101,6 +116,15 @@ export function getRoutePathname(url: string): string {
 export function joinRoutePaths(parent: string, child: string): string {
   if (!parent || parent === "/") return normalizeSlashes(`/${child}`);
   return normalizeSlashes(`${parent}/${child}`);
+}
+
+function encodeStaticPath(path: string): string {
+  return path.replace(staticPathEncodeRegex, (character) =>
+    Array.from(
+      pathEncoder.encode(character),
+      (byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`,
+    ).join(""),
+  );
 }
 
 function compileRoute<T extends RouteDefinition>(
