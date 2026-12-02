@@ -62,7 +62,7 @@
             expect(entryKey()).to.equal(first);
           });
 
-          it("resets new entries to the top and restores traversed ones", async () => {
+          it("restores traversed positions instantly even with smooth CSS", async () => {
             const router = new Router([
               { path: "/trav-a", element: tall("A") },
               { path: "/trav-b", element: tall("B") },
@@ -79,15 +79,22 @@
             await routing;
             expect(scrollY).to.equal(0);
 
-            routing = waitForRouting();
-            history.back();
-            await routing;
-            expect(scrollY).to.equal(500);
+            const style = document.documentElement.style;
+            const originalScrollBehavior = style.scrollBehavior;
+            style.scrollBehavior = "smooth";
+            try {
+              routing = waitForRouting();
+              history.back();
+              await routing;
+              expect(scrollY).to.equal(500);
 
-            routing = waitForRouting();
-            history.forward();
-            await routing;
-            expect(scrollY).to.equal(0);
+              routing = waitForRouting();
+              history.forward();
+              await routing;
+              expect(scrollY).to.equal(0);
+            } finally {
+              style.scrollBehavior = originalScrollBehavior;
+            }
           });
 
           it("does not overwrite a traversed position with Safari's intermediate scroll", async () => {

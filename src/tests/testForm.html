@@ -79,6 +79,42 @@
             }
           });
 
+          it("submits when named controls shadow form properties", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (action, options) => {
+              request = { action, options };
+              return Promise.resolve(new Response());
+            };
+            try {
+              const form = $("#namedForm");
+              const event = new SubmitEvent("submit", { cancelable: true });
+              form.addEventListener(
+                "submit",
+                (submit) => submit.preventDefault(),
+                {
+                  once: true,
+                },
+              );
+              form.dispatchEvent(event);
+              await Promise.resolve();
+
+              expect(window.formEvent).to.equal(event);
+              expect(new URL(request.action).pathname).to.equal("/named");
+              expect(request.options.method).to.equal("POST");
+              expect(request.options.body).to.be.instanceOf(FormData);
+              expect([...request.options.body]).to.deep.equal([
+                ["target", "report"],
+                ["method", "manual"],
+                ["enctype", "custom"],
+                ["action", "save"],
+                ["getAttribute", "included"],
+              ]);
+            } finally {
+              window.fetch = originalFetch;
+            }
+          });
+
           it("includes the submitter and respects its action and method", async () => {
             const originalFetch = window.fetch;
             let request;
@@ -164,6 +200,47 @@
             expect(window.form).to.be.undefined;
           });
 
+          it("leaves empty targets native when a non-self base target is present", async () => {
+            const originalFetch = window.fetch;
+            window.fetch = () => Promise.resolve(new Response());
+            const base = document.createElement("base");
+            base.target = "result";
+            const form = $("#overrideForm");
+            const submitter = $("#overrideSubmit");
+            const wasIntercepted = () => {
+              let intercepted;
+              form.addEventListener(
+                "submit",
+                (event) => {
+                  intercepted = event.defaultPrevented;
+                  event.preventDefault();
+                },
+                { once: true },
+              );
+              form.requestSubmit(submitter);
+              return intercepted;
+            };
+
+            document.head.append(base);
+            try {
+              expect(wasIntercepted()).to.be.false;
+              form.setAttribute("target", "");
+              expect(wasIntercepted()).to.be.false;
+              form.setAttribute("target", "_self");
+              submitter.setAttribute("formtarget", "");
+              expect(wasIntercepted()).to.be.false;
+              submitter.setAttribute("formtarget", "_SELF");
+              form.setAttribute("target", "result");
+              expect(wasIntercepted()).to.be.true;
+              await Promise.resolve();
+            } finally {
+              base.remove();
+              form.removeAttribute("target");
+              submitter.removeAttribute("formtarget");
+              window.fetch = originalFetch;
+            }
+          });
+
           it("uses multipart encoding when requested", async () => {
             const originalFetch = window.fetch;
             let request;
@@ -209,6 +286,19 @@
     </script>
   </head>
   <body>
+    <form
+      id="namedForm"
+      action="/named"
+      method="post"
+      enctype="multipart/form-data"
+      target="_self"
+    >
+      <input type="hidden" name="target" value="report" />
+      <input type="hidden" name="method" value="manual" />
+      <input type="hidden" name="enctype" value="custom" />
+      <input type="hidden" name="action" value="save" />
+      <input type="hidden" name="getAttribute" value="included" />
+    </form>
     <form action="https://httpbin.org/get" method="get">
       <label for="name">Enter your name: </label>
       <input type="text" name="name" id="name" required value="test" />

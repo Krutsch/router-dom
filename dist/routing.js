@@ -70,14 +70,28 @@ export class RouteOrchestrator {
                 !preserveScroll &&
                 !isHMRUpdate &&
                 this.getOptions().focusOnNavigate !== false) {
-                const target = outlet?.querySelector("[data-router-focus]") ??
-                    heading ??
-                    outlet;
-                if (target instanceof HTMLElement) {
-                    if (!target.hasAttribute("tabindex") && target.tabIndex < 0) {
+                const document = this.platform.document;
+                for (const target of [
+                    outlet?.querySelector("[data-router-focus]"),
+                    heading,
+                    outlet,
+                ]) {
+                    if (!(target instanceof HTMLElement))
+                        continue;
+                    const needsTabIndex = !target.hasAttribute("tabindex") && target.tabIndex < 0;
+                    if (needsTabIndex)
                         target.setAttribute("tabindex", "-1");
-                    }
+                    const previousFocus = document.activeElement;
                     target.focus({ preventScroll: true });
+                    if (!isCurrent())
+                        return;
+                    if (document.activeElement === target ||
+                        document.activeElement !== previousFocus) {
+                        break;
+                    }
+                    if (needsTabIndex && target.getAttribute("tabindex") === "-1") {
+                        target.removeAttribute("tabindex");
+                    }
                 }
             }
             await route.afterEnter?.(props);

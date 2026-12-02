@@ -290,19 +290,26 @@
 
           it("avoids smooth scroll resets under reduced motion", async () => {
             const originalMatchMedia = window.matchMedia;
-            const originalScrollTo = window.scrollTo;
-            let behavior;
+            const rootStyle = document.documentElement.style;
+            const bodyStyle = document.body.style;
+            const originalScrollBehavior = rootStyle.scrollBehavior;
+            const originalMinHeight = bodyStyle.minHeight;
+            const originalScrollY = window.scrollY;
             window.matchMedia = () => ({ matches: true });
-            window.scrollTo = (options) => {
-              behavior = options.behavior;
-            };
             try {
+              rootStyle.scrollBehavior = "smooth";
+              bodyStyle.minHeight = "300vh";
+              window.scrollTo({ top: 500, behavior: "instant" });
+              expect(window.scrollY).to.be.greaterThan(0);
+
               router.changeOptions({ scrollBehavior: "smooth" });
               await router.doRouting("/a");
-              expect(behavior).to.equal("auto");
+              expect(window.scrollY).to.equal(0);
             } finally {
               window.matchMedia = originalMatchMedia;
-              window.scrollTo = originalScrollTo;
+              rootStyle.scrollBehavior = originalScrollBehavior;
+              bodyStyle.minHeight = originalMinHeight;
+              window.scrollTo({ top: originalScrollY, behavior: "instant" });
             }
           });
 
@@ -345,6 +352,40 @@
             expect(document.activeElement).to.equal(button);
             expect(button.hasAttribute("tabindex")).to.be.false;
             expect(button.tabIndex).to.equal(0);
+          });
+
+          it("focuses the heading or outlet when the preferred target is unavailable", async () => {
+            const originalTitle = document.title;
+            const originalTabIndex =
+              $("[data-outlet]").getAttribute("tabindex");
+            router = new Router([
+              {
+                path: "/a",
+                element:
+                  "<h1>Page</h1><button data-router-focus disabled>Continue</button>",
+              },
+              {
+                path: "/b",
+                title: "Next page",
+                element:
+                  "<h1 hidden>Hidden heading</h1><div data-router-focus hidden>Hidden target</div>",
+              },
+            ]);
+            try {
+              $("#home").focus();
+              await router.doRouting("/a");
+              expect(document.activeElement).to.equal($("[data-outlet] h1"));
+
+              await router.doRouting("/b");
+              expect(document.activeElement).to.equal($("[data-outlet]"));
+              expect($("[data-outlet] h1").hasAttribute("tabindex")).to.be
+                .false;
+            } finally {
+              document.title = originalTitle;
+              const outlet = $("[data-outlet]");
+              if (originalTabIndex === null) outlet.removeAttribute("tabindex");
+              else outlet.setAttribute("tabindex", originalTabIndex);
+            }
           });
 
           it("uses low priority for idle template prefetch", async () => {

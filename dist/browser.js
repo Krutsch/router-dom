@@ -63,7 +63,7 @@ export function createBrowserPlatform() {
             scrollTo({
                 top: 0,
                 left: 0,
-                behavior: isTraversal || reducedMotion ? "auto" : behavior,
+                behavior: isTraversal || reducedMotion ? "instant" : behavior,
             });
         },
         restoreInitialScroll() {
@@ -217,7 +217,7 @@ function createScrollManager() {
             timer = undefined;
             if (version !== restoreVersion)
                 return;
-            scrollTo({ top, left, behavior: "auto" });
+            scrollTo({ top, left, behavior: "instant" });
             const reached = Math.abs(scrollY - top) <= 1 && Math.abs(scrollX - left) <= 1;
             if (reached || performance.now() >= deadline) {
                 stop(true);
@@ -422,25 +422,25 @@ class BrowserShell {
             if (!router || !router.options.formHandler || event.defaultPrevented)
                 return;
             const submitter = event.submitter;
+            const formPrototype = HTMLFormElement.prototype;
             const method = (submitter?.hasAttribute("formmethod")
                 ? submitter.formMethod
-                : form.method).toUpperCase();
+                : Reflect.get(formPrototype, "method", form)).toUpperCase();
             const enctype = submitter?.hasAttribute("formenctype")
                 ? submitter.formEnctype
-                : form.enctype;
-            const target = submitter?.hasAttribute("formtarget")
-                ? submitter.formTarget
-                : form.target ||
-                    this.platform.document
-                        .querySelector("base[target]")
-                        ?.getAttribute("target") ||
-                    "";
+                : Reflect.get(formPrototype, "enctype", form);
+            const declaredTarget = submitter?.getAttribute("formtarget") ??
+                Element.prototype.getAttribute.call(form, "target");
+            const target = declaredTarget ||
+                this.platform.document
+                    .querySelector("base[target]")
+                    ?.getAttribute("target");
             if (method === "DIALOG" || (target && target.toLowerCase() !== "_self"))
                 return;
             event.preventDefault();
             const action = new URL(submitter?.hasAttribute("formaction")
                 ? submitter.formAction
-                : form.action);
+                : Reflect.get(formPrototype, "action", form));
             const data = new FormData(form, submitter);
             const params = new URLSearchParams();
             for (const [name, value] of data) {
