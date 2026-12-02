@@ -34,7 +34,7 @@
           </div>`;
 
           const UserSettings = `<div class="us">
-            <h2>User Settings</h2>
+            <h1 data-router-focus>User Settings</h1>
             ${UserSettingsNav}
             <div class="us__content">
               <div data-outlet></div>  
@@ -45,11 +45,11 @@
           </div>`;
 
           const UserEmailsSubscriptions = `<div>
-            <h3>Email Subscriptions</h3>
+            <h1>Email Subscriptions</h1>
           </div>`;
 
           const UserProfile = `<div>
-            <h3>Edit your profile</h3>
+            <h1>Edit your profile</h1>
           </div>`;
 
           routes = [
@@ -103,6 +103,20 @@
             await sleep(50);
             expect(location.pathname).to.equal("/settings/profile");
             expect($("body").textContent).to.include("Edit your profile");
+          });
+
+          it("uses the active child view for the title and focus", async () => {
+            await waitForRouting(() => router.go("/settings/emails"));
+            expect(document.title).to.equal("Email Subscriptions");
+            expect(document.activeElement).to.equal(
+              $("[data-outlet] [data-outlet] h1"),
+            );
+
+            await waitForRouting(() => router.go("/settings/profile"));
+            expect(document.title).to.equal("Edit your profile");
+            expect(document.activeElement).to.equal(
+              $("[data-outlet] [data-outlet] h1"),
+            );
           });
         });
       });

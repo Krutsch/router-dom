@@ -46,7 +46,12 @@ export function createBrowserPlatform() {
                 scroll.restore(stored);
                 return;
             }
-            scrollTo({ top: 0, left: 0, behavior: isTraversal ? "auto" : behavior });
+            const reducedMotion = browserWindow.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+            scrollTo({
+                top: 0,
+                left: 0,
+                behavior: isTraversal || reducedMotion ? "instant" : behavior,
+            });
         },
         restoreInitialScroll() {
             scroll.cancel();
@@ -176,7 +181,7 @@ function createScrollManager() {
             timer = undefined;
             if (version !== restoreVersion)
                 return;
-            scrollTo({ top, left, behavior: "auto" });
+            scrollTo({ top, left, behavior: "instant" });
             const reached = Math.abs(scrollY - top) <= 1 && Math.abs(scrollX - left) <= 1;
             if (reached || performance.now() >= deadline) {
                 stop(true);
@@ -247,71 +252,105 @@ export function attachBrowserShell(router, platform) {
         browserShells.set(platform.document, shell);
     }
     shell.attach(router);
+    return () => {
+        if (shell.detach(router))
+            browserShells.delete(platform.document);
+    };
 }
 class BrowserShell {
     platform;
     router;
-    registeredElements = new WeakSet();
-    mutationObserver;
+    listeners = new AbortController();
     constructor(platform) {
         this.platform = platform;
-        const document = platform.document;
-        document
-            .querySelectorAll("form")
-            .forEach((form) => this.registerFormEvent(form));
-        const body = document.body;
-        if (!body)
+        const { document } = platform;
+        const view = document.defaultView;
+        if (!view)
             return;
-        this.mutationObserver = new MutationObserver((entries) => {
-            for (const entry of entries) {
-                for (const node of entry.addedNodes) {
-                    const nodes = document.createNodeIterator(node, NodeFilter.SHOW_ELEMENT, {
-                        acceptNode(element) {
-                            return element.localName === "form"
-                                ? NodeFilter.FILTER_ACCEPT
-                                : NodeFilter.FILTER_REJECT;
-                        },
-                    });
-                    let formOrAnchor;
-                    while ((formOrAnchor = nodes.nextNode())) {
-                        this.registerFormEvent(formOrAnchor);
-                    }
-                }
+        const { signal } = this.listeners;
+        document.addEventListener("submit", (event) => {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement) ||
+                !this.router?.options.formHandler ||
+                !event.cancelable ||
+                event.defaultPrevented) {
+                return;
             }
-        });
-        this.mutationObserver.observe(body, { childList: true, subtree: true });
+            const onWindowSubmit = (currentEvent) => {
+                if (currentEvent !== event)
+                    return;
+                view.removeEventListener("submit", onWindowSubmit);
+                view.clearTimeout(timeout);
+                this.submitForm(form, event);
+            };
+            const timeout = view.setTimeout(() => view.removeEventListener("submit", onWindowSubmit));
+            view.addEventListener("submit", onWindowSubmit, { signal });
+        }, { signal });
     }
     attach(router) {
         this.router = router;
     }
-    registerFormEvent(form) {
-        if (this.registeredElements.has(form))
+    detach(router) {
+        if (this.router !== router)
+            return false;
+        this.router = undefined;
+        this.listeners.abort();
+        return true;
+    }
+    submitForm(form, event) {
+        const router = this.router;
+        if (!router?.options.formHandler || event.defaultPrevented)
             return;
-        this.registeredElements.add(form);
-        form.addEventListener("submit", (event) => {
-            const router = this.router;
-            if (!router || !router.options.formHandler)
-                return;
-            event.preventDefault();
-            const action = form.action;
-            const method = form.method.toUpperCase();
-            this.platform
-                .fetch(action, {
-                method,
-                ...(!["HEAD", "GET"].includes(method)
-                    ? { body: new FormData(form) }
-                    : {}),
-                ...router.options.fetchOptions,
-            })
-                .then((response) => router.options.formHandler(response, event))
-                .catch(async (error) => {
-                if (router.options.errorHandler) {
-                    await router.options.errorHandler(error, event);
-                }
-                else {
-                    console.error(error, event);
-                }
-            });
+        const submitter = event.submitter;
+        const formPrototype = HTMLFormElement.prototype;
+        const method = (submitter?.hasAttribute("formmethod")
+            ? submitter.formMethod
+            : Reflect.get(formPrototype, "method", form)).toUpperCase();
+        const enctype = submitter?.hasAttribute("formenctype")
+            ? submitter.formEnctype
+            : Reflect.get(formPrototype, "enctype", form);
+        const declaredTarget = submitter?.getAttribute("formtarget") ??
+            Element.prototype.getAttribute.call(form, "target");
+        const target = declaredTarget ||
+            this.platform.document
+                .querySelector("base[target]")
+                ?.getAttribute("target");
+        if (method === "DIALOG" || (target && target.toLowerCase() !== "_self"))
+            return;
+        event.preventDefault();
+        const action = new URL(submitter?.hasAttribute("formaction")
+            ? submitter.formAction
+            : Reflect.get(formPrototype, "action", form));
+        const data = new FormData(form, submitter);
+        const params = new URLSearchParams();
+        for (const [name, value] of data) {
+            params.append(name.replace(/\r\n|\r|\n/g, "\r\n"), (typeof value === "string" ? value : value.name).replace(/\r\n|\r|\n/g, "\r\n"));
+        }
+        if (method === "GET")
+            action.search = params.toString();
+        const body = enctype === "multipart/form-data"
+            ? data
+            : enctype === "text/plain"
+                ? new Blob([
+                    [...params]
+                        .map(([name, value]) => `${name}=${value}\r\n`)
+                        .join(""),
+                ], { type: "text/plain;charset=UTF-8" })
+                : params;
+        this.platform
+            .fetch(action.href, {
+            method,
+            ...(!["HEAD", "GET"].includes(method) ? { body } : {}),
+            ...router.options.fetchOptions,
+        })
+            .then((response) => router.options.formHandler(response, event))
+            .catch(async (error) => {
+            if (router.options.errorHandler) {
+                await router.options.errorHandler(error, event);
+            }
+            else {
+                console.error(error, event);
+            }
         });
     }
 }

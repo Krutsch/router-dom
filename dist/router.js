@@ -11,6 +11,7 @@ export default class Router {
     routeRegistry;
     orchestrator;
     navigation;
+    detachBrowser;
     constructor(routes, options = {}) {
         this.routeRegistry = new RouteRegistry(routes, this.platform.base);
         this.options = options;
@@ -27,8 +28,9 @@ export default class Router {
         const templates = createTemplateLoader((input, init) => this.platform.fetch(input, init), () => this.platform.isHMR());
         const renderer = new RouteRenderer(templates, createHydroRenderAdapter(this.platform.document));
         this.orchestrator = new RouteOrchestrator(this.routeRegistry, renderer, this.platform, () => this.options);
-        this.navigation = setupNavigation({
+        const { navigation, detach: detachNavigation } = setupNavigation({
             base: this.platform.base,
+            canRoute: (pathname) => this.routeRegistry.resolve(pathname) !== undefined,
             onNavigate: (url, event, state) => this.doRouting(url, event, false, state, event.signal),
             getAnchorState: (anchor) => {
                 const data = anchor.getAttribute("data");
@@ -38,7 +40,12 @@ export default class Router {
                 return hydro[hydroPath || data];
             },
         });
-        attachBrowserShell(this, this.platform);
+        this.navigation = navigation;
+        const detachShell = attachBrowserShell(this, this.platform);
+        this.detachBrowser = () => {
+            detachShell();
+            detachNavigation();
+        };
         this.orchestrator.prefetch(this.routeRegistry.routes, initialRoute, adoptsInitialRoute);
         void this.doRouting(initialUrl, undefined, adoptsInitialRoute, this.navigation.currentEntry?.getState(), undefined, true);
         if (adoptsInitialRoute ||
@@ -61,6 +68,7 @@ export default class Router {
     }
     destroy() {
         this.orchestrator.destroy();
+        this.detachBrowser();
     }
     go(path, state = {}, params = "") {
         const newPath = this.platform.base + path + params;

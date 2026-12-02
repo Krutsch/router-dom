@@ -47,6 +47,283 @@
             expect(resolveRoute(routes, "/legacy/")).to.not.equal(undefined);
           });
 
+          it("resolves browser-encoded static route segments", () => {
+            const paths = ["/caf\u00e9", "/a b", "/user/:id"];
+            const routes = compileRoutes(paths.map((path) => ({ path })));
+            const hrefs = ["/caf\u00e9", "/a b", "/user/\u20ac"];
+
+            for (const [index, href] of hrefs.entries()) {
+              const { pathname } = new URL(href, location.origin);
+              const resolved = resolveRoute(routes, pathname);
+
+              expect(resolved?.pathname, pathname).to.equal(paths[index]);
+              expect(resolved.path.test({ pathname }), pathname).to.equal(true);
+            }
+          });
+
+          it("preserves raw static paths for programmatic navigation", () => {
+            for (const pathname of [
+              "/caf\u00e9",
+              "/a b",
+              "/literal%",
+              "/caf\u00e9/:id",
+            ]) {
+              const routes = compileRoutes([{ path: pathname }]);
+              const path = pathname.replace(":id", "%252F");
+              const resolved = resolveRoute(routes, path);
+
+              expect(resolved?.pathname, path).to.equal(pathname);
+              expect(resolved.path.test({ pathname: path }), path).to.equal(
+                true,
+              );
+            }
+          });
+
+          it("preserves browser percent sequences beside encoded static text", () => {
+            for (const path of [
+              "/caf\u00e9%",
+              "/caf\u00e9%zz",
+              "/caf\u00e9%2",
+              "/%/a b",
+              "/caf\u00e9%FF",
+            ]) {
+              const { pathname } = new URL(path, location.origin);
+              const resolved = resolveRoute(
+                compileRoutes([{ path }]),
+                pathname,
+              );
+
+              expect(resolved?.pathname, pathname).to.equal(path);
+              expect(resolved.path.test({ pathname }), pathname).to.equal(true);
+            }
+          });
+
+          it("preserves percent escapes and native URLPattern syntax", () => {
+            const cases = [
+              ["/caf\u00e9", "/caf%C3%A9"],
+              ["/caf%c3%a9", "/caf%c3%a9"],
+              ["/\u65e5\u672c", "/%E6%97%A5%E6%9C%AC"],
+              ["/\u{1F9ED}", "/%F0%9F%A7%AD"],
+              ["/\u017f/\u212a", "/%C5%BF/%E2%84%AA"],
+              ["/\ud800", "/%EF%BF%BD"],
+              ["/\udc00", "/%EF%BF%BD"],
+              ["/\ud800\u{1F9ED}", "/%EF%BF%BD%F0%9F%A7%AD"],
+              ["/a%20b", "/a%20b"],
+              ["/literal%25", "/literal%25"],
+              ["/literal%252F", "/literal%252F"],
+              ["/literal%", "/literal%"],
+              ["/literal%zz", "/literal%zz"],
+              ["/%%%20", "/%%%20"],
+              ["/a\tb\nc\rd", "/abcd"],
+              ["/caf\u00e9/../b", "/caf%C3%A9/../b"],
+              ["/a\\?b", "/a%3Fb"],
+              ["/a#b", "/a%23b"],
+              ["/caf\u00e9/back\\\\slash", "/caf%C3%A9/back/slash"],
+              ["/caf\u00e9/back%5Cslash", "/caf%C3%A9/back%5Cslash"],
+              ["/caf\u00e9{/:id}?", "/caf%C3%A9"],
+              ["/caf\u00e9/:id?", "/caf%C3%A9/42"],
+              ["/caf\u00e9{/}?", "/caf%C3%A9/"],
+              [
+                "/caf\u00e9/\\:name/\\*file/\\{x\\}/\\[y\\]",
+                "/caf%C3%A9/:name/*file/%7Bx%7D/[y]",
+              ],
+              ["/caf\u00e9/a\\+b^|", "/caf%C3%A9/a+b^|"],
+            ];
+
+            for (const [pattern, pathname] of cases) {
+              const definition = { path: pattern };
+              const resolved = resolveRoute(
+                compileRoutes([definition]),
+                pathname,
+              );
+
+              expect(resolved?.route, pattern).to.equal(definition);
+              expect(resolved.path.test({ pathname }), pattern).to.equal(true);
+            }
+          });
+
+          it("does not turn encoded separators or double escapes into static paths", () => {
+            const routes = compileRoutes([
+              { path: "/caf\u00e9/admin" },
+              { path: "/file%2Fname" },
+              { path: "/literal%" },
+              { path: "/literal%252F" },
+            ]);
+
+            expect(resolveRoute(routes, "/file%2Fname")?.pathname).to.equal(
+              "/file%2Fname",
+            );
+            for (const pathname of [
+              "/caf%C3%A9%2Fadmin",
+              "/caf%25C3%25A9/admin",
+              "/caf%C3%A9/%61dmin",
+              "/file/name",
+              "/file%252Fname",
+              "/literal%25",
+              "/literal%2F",
+            ]) {
+              expect(resolveRoute(routes, pathname), pathname).to.equal(
+                undefined,
+              );
+              expect(
+                routes.some((route) => route.path.test({ pathname })),
+              ).to.equal(false);
+            }
+          });
+
+          it("encodes nested static segments and base paths", () => {
+            const manifest = [
+              {
+                path: "/caf\u00e9",
+                children: [{ path: "a b/:id" }],
+              },
+            ];
+            const pathname = "/pr%C3%A9/caf%C3%A9/a%20b/42";
+            const resolved = resolveRoute(
+              compileRoutes(manifest, "/pr\u00e9"),
+              pathname,
+            );
+
+            expect(resolved?.pathname).to.equal("/pr\u00e9/caf\u00e9/a b/:id");
+            expect(resolved.chain).to.deep.equal([
+              manifest[0],
+              manifest[0].children[0],
+            ]);
+            expect(resolved.path.test({ pathname })).to.equal(true);
+          });
+
+          it("decodes parameters only once alongside encoded static text", async () => {
+            const cases = [
+              ["/caf\u00e9/:id", "/caf%C3%A9/%E2%82%AC", { id: "\u20ac" }],
+              ["/caf\u00e9/:id", "/caf%C3%A9/a%2Fb", { id: "a/b" }],
+              ["/caf\u00e9/:id", "/caf%C3%A9/%252F", { id: "%2F" }],
+              ["/caf\u00e9/:id", "/caf\u00e9/%252F", { id: "%2F" }],
+              ["/caf\u00e9%zz/:id", "/caf%C3%A9%zz/%252F", { id: "%2F" }],
+              ["/a\\?b/:id", "/a%3Fb/%252F", { id: "%2F" }],
+              ["/a b/:id", "/a%20b/x%3Fy%23z", { id: "x?y#z" }],
+              [
+                "/caf\u00e9/:file.:ext",
+                "/caf%C3%A9/report%20v1.csv.gz",
+                { file: "report v1", ext: "csv.gz" },
+              ],
+              [
+                "/caf\u00e9/:parts*",
+                "/caf%C3%A9/a%2Fb/c%252Fd/%E2%82%AC",
+                { parts: "a/b/c%2Fd/\u20ac" },
+              ],
+              [
+                "/caf\u00e9/:\u00e9",
+                "/caf%C3%A9/%E2%82%AC",
+                { "\u00e9": "\u20ac" },
+              ],
+            ];
+
+            for (const [pattern, pathname, expectedParams] of cases) {
+              let routeParams;
+              let routeError;
+              const router = new Router(
+                [
+                  {
+                    path: pattern,
+                    beforeEnter: ({ params }) => {
+                      routeParams = params;
+                    },
+                  },
+                ],
+                {
+                  errorHandler: (error) => {
+                    routeError = error;
+                  },
+                },
+              );
+
+              try {
+                await router.doRouting(pathname, undefined, true);
+                expect(routeError, pathname).to.equal(undefined);
+                expect(routeParams, pathname).to.deep.equal(expectedParams);
+              } finally {
+                router.destroy();
+              }
+            }
+          });
+
+          for (const initialPath of ["/caf\u00e9", "/a b"]) {
+            it(`routes ${initialPath} on startup, clicks, API calls and history traversal`, async () => {
+              const originalUrl = location.href;
+              const originalState = history.state;
+              const outlet = () => document.querySelector("[data-outlet]");
+              const originalMarkup = outlet().innerHTML;
+              const destination =
+                initialPath === "/a b" ? "/caf\u00e9" : "/a b";
+              const anchor = document.createElement("a");
+              const afterRouting = () =>
+                new Promise((resolve) => {
+                  window.addEventListener("afterRouting", resolve, {
+                    once: true,
+                  });
+                });
+              let router;
+
+              try {
+                history.replaceState({}, "", initialPath);
+                const initialRouting = afterRouting();
+                router = new Router([
+                  {
+                    path: initialPath,
+                    element: "<h1>Initial encoded route</h1>",
+                  },
+                  {
+                    path: destination,
+                    element: "<h1>Destination encoded route</h1>",
+                  },
+                ]);
+                await initialRouting;
+                expect(outlet().textContent).to.equal("Initial encoded route");
+                expect(router.oldRoute).to.equal(location.pathname);
+
+                anchor.setAttribute("href", `${destination}?view=link`);
+                document.body.append(anchor);
+                await sleep(0);
+                const clickRouting = afterRouting();
+                anchor.click();
+                await clickRouting;
+                expect(location.pathname).to.equal(
+                  new URL(destination, location.origin).pathname,
+                );
+                expect(location.search).to.equal("?view=link");
+                expect(outlet().textContent).to.equal(
+                  "Destination encoded route",
+                );
+
+                const apiRouting = afterRouting();
+                router.go(initialPath);
+                await apiRouting;
+                expect(outlet().textContent).to.equal("Initial encoded route");
+
+                const backRouting = afterRouting();
+                history.back();
+                await backRouting;
+                expect(location.search).to.equal("?view=link");
+                expect(outlet().textContent).to.equal(
+                  "Destination encoded route",
+                );
+
+                const forwardRouting = afterRouting();
+                history.forward();
+                await forwardRouting;
+                expect(location.pathname).to.equal(
+                  new URL(initialPath, location.origin).pathname,
+                );
+                expect(outlet().textContent).to.equal("Initial encoded route");
+              } finally {
+                router?.destroy();
+                anchor.remove();
+                history.replaceState(originalState, "", originalUrl);
+                outlet().innerHTML = originalMarkup;
+              }
+            });
+          }
+
           it("supports legacy unnamed wildcard syntax", () => {
             const routes = compileRoutes([{ path: "/*" }]);
 
@@ -118,14 +395,28 @@
           });
 
           it("reports malformed encoded parameters through errorHandler", async () => {
-            let routeError;
-            const router = new Router([{ path: "/:id" }], {
-              errorHandler: (error) => (routeError = error),
-            });
+            for (const pathname of [
+              "/%E0%A4%A",
+              "/caf%C3%A9/%",
+              "/caf%C3%A9/%zz",
+              "/caf%C3%A9/%FF",
+              "/caf\u00e9/%E0%A4%A",
+            ]) {
+              let routeError;
+              const router = new Router(
+                [{ path: "/:id" }, { path: "/caf\u00e9/:id" }],
+                {
+                  errorHandler: (error) => (routeError = error),
+                },
+              );
 
-            await router.doRouting("/%E0%A4%A");
-
-            expect(routeError).to.be.instanceOf(URIError);
+              try {
+                await router.doRouting(pathname);
+                expect(routeError, pathname).to.be.instanceOf(URIError);
+              } finally {
+                router.destroy();
+              }
+            }
           });
 
           it("adopts matching markup and routes later navigation normally", async () => {
@@ -233,11 +524,14 @@
           it("adopts a static path marker when the URL has a query", async () => {
             const outlet = document.querySelector("[data-outlet]");
             const originalFetch = window.fetch;
-            const originalUrl = location.pathname + location.search;
+            const originalUrl = location.href;
+            const originalState = history.state;
             const requests = [];
-            await navigation.navigate(`${location.pathname}?static=1`, {
-              history: "replace",
-            }).finished;
+            history.replaceState(
+              originalState,
+              "",
+              `${location.pathname}?static=1`,
+            );
             outlet.setAttribute("data-router-path", location.pathname);
             window.fetch = async (input) => {
               requests.push(String(input));
@@ -253,8 +547,7 @@
               expect(requests).to.deep.equal([]);
               expect(router.oldRoute).to.equal(`${location.pathname}?static=1`);
             } finally {
-              await navigation.navigate(originalUrl, { history: "replace" })
-                .finished;
+              history.replaceState(originalState, "", originalUrl);
               window.fetch = originalFetch;
             }
           });

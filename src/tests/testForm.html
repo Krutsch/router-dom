@@ -52,6 +52,43 @@
             expect(window.errEvent).to.not.be.undefined;
           });
 
+          it("releases form interception only when the active router is destroyed", () => {
+            const previousRouter = router;
+            router = new Router([{ path: "/" }], previousRouter.options);
+            previousRouter.destroy();
+
+            const originalFetch = window.fetch;
+            let requests = 0;
+            window.fetch = () => {
+              requests++;
+              return Promise.resolve(new Response());
+            };
+            const submit = () =>
+              $("#overrideForm").dispatchEvent(
+                new SubmitEvent("submit", { bubbles: true, cancelable: true }),
+              );
+
+            try {
+              expect(submit()).to.be.false;
+              router.destroy();
+              let intercepted;
+              window.addEventListener(
+                "submit",
+                (event) => {
+                  intercepted = event.defaultPrevented;
+                  event.preventDefault();
+                },
+                { once: true },
+              );
+              submit();
+              expect(intercepted).to.be.false;
+              expect(requests).to.equal(1);
+            } finally {
+              router.destroy();
+              window.fetch = originalFetch;
+            }
+          });
+
           it("uses browser defaults for action and method", async () => {
             const originalFetch = window.fetch;
             let request;
@@ -69,10 +106,219 @@
               );
               await sleep(20);
 
-              expect(request.action).to.equal($("#defaultForm").action);
+              const expected = new URL($("#defaultForm").action);
+              expected.search = "query=router";
+              expect(request.action).to.equal(expected.href);
               expect(request.options.method).to.equal("GET");
               expect(request.options).not.to.have.property("body");
             } finally {
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("submits when named controls shadow form properties", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (action, options) => {
+              request = { action, options };
+              return Promise.resolve(new Response());
+            };
+            try {
+              const form = $("#namedForm");
+              const event = new SubmitEvent("submit", {
+                bubbles: true,
+                cancelable: true,
+              });
+              form.dispatchEvent(event);
+              await Promise.resolve();
+
+              expect(window.formEvent).to.equal(event);
+              expect(new URL(request.action).pathname).to.equal("/named");
+              expect(request.options.method).to.equal("POST");
+              expect(request.options.body).to.be.instanceOf(FormData);
+              expect([...request.options.body]).to.deep.equal([
+                ["target", "report"],
+                ["method", "manual"],
+                ["enctype", "custom"],
+                ["action", "save"],
+                ["getAttribute", "included"],
+              ]);
+            } finally {
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("includes the submitter and respects its action and method", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (action, options) => {
+              request = { action, options };
+              return Promise.resolve(new Response());
+            };
+            try {
+              $("#overrideForm").requestSubmit($("#overrideSubmit"));
+              await sleep(20);
+              expect(new URL(request.action).pathname).to.equal("/override");
+              expect(request.options.method).to.equal("POST");
+              expect(request.options.body.get("query")).to.equal("value");
+              expect(request.options.body.get("choice")).to.equal("save");
+              expect(request.options.body).to.be.instanceOf(URLSearchParams);
+            } finally {
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("serializes successful GET controls and the submitter", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (action, options) => {
+              request = { action, options };
+              return Promise.resolve(new Response());
+            };
+            const submitter = $("#overrideSubmit");
+            submitter.setAttribute("formmethod", "get");
+            submitter.setAttribute("formaction", "/override?old=discarded");
+            try {
+              $("#overrideForm").requestSubmit(submitter);
+              await sleep(20);
+              const url = new URL(request.action);
+              expect(url.pathname).to.equal("/override");
+              expect([...url.searchParams]).to.deep.equal([
+                ["query", "value"],
+                ["choice", "save"],
+              ]);
+              expect(request.options.method).to.equal("GET");
+              expect(request.options).not.to.have.property("body");
+            } finally {
+              submitter.setAttribute("formmethod", "post");
+              submitter.setAttribute("formaction", "/override");
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("leaves dialog forms to the browser", () => {
+            const dialog = $("#dialog");
+            dialog.showModal();
+            $("#dialogForm").requestSubmit($("#dialogSubmit"));
+            expect(dialog.open).to.be.false;
+            expect(dialog.returnValue).to.equal("closed");
+          });
+
+          it("does not fetch when later submit listeners cancel", async () => {
+            const originalFetch = window.fetch;
+            let requests = 0;
+            window.fetch = () => {
+              requests++;
+              return Promise.resolve(new Response());
+            };
+            const form = $("#overrideForm");
+            const submitter = $("#overrideSubmit");
+
+            try {
+              for (const target of [form, document, window]) {
+                target.addEventListener(
+                  "submit",
+                  (event) => event.preventDefault(),
+                  { once: true },
+                );
+                form.requestSubmit(submitter);
+              }
+              await sleep(20);
+              expect(requests).to.equal(0);
+              expect(window.form).to.be.undefined;
+            } finally {
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("leaves forms with effective non-self targets native", async () => {
+            const originalFetch = window.fetch;
+            window.fetch = () => Promise.resolve(new Response());
+            const base = document.createElement("base");
+            base.target = "result";
+            const form = document.createElement("form");
+            const submitter = document.createElement("button");
+            form.append(submitter);
+            const wasIntercepted = () => {
+              let intercepted;
+              document.addEventListener(
+                "submit",
+                () => {
+                  window.addEventListener(
+                    "submit",
+                    (event) => {
+                      intercepted = event.defaultPrevented;
+                      event.preventDefault();
+                    },
+                    { once: true },
+                  );
+                },
+                { once: true },
+              );
+              form.requestSubmit(submitter);
+              return intercepted;
+            };
+
+            document.head.append(base);
+            document.body.append(form);
+            try {
+              expect(wasIntercepted()).to.be.false;
+              form.target = "";
+              expect(wasIntercepted()).to.be.false;
+              form.target = "_self";
+              submitter.setAttribute("formtarget", "");
+              expect(wasIntercepted()).to.be.false;
+              submitter.setAttribute("formtarget", base.target);
+              expect(wasIntercepted()).to.be.false;
+
+              submitter.setAttribute("formtarget", "_SELF");
+              form.target = base.target;
+              expect(wasIntercepted()).to.be.true;
+              await Promise.resolve();
+            } finally {
+              base.remove();
+              form.remove();
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("uses multipart encoding when requested", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (_action, options) => {
+              request = options;
+              return Promise.resolve(new Response());
+            };
+            const submitter = $("#overrideSubmit");
+            submitter.setAttribute("formenctype", "multipart/form-data");
+            try {
+              $("#overrideForm").requestSubmit(submitter);
+              await sleep(20);
+              expect(request.body).to.be.instanceOf(FormData);
+              expect(request.body.get("choice")).to.equal("save");
+            } finally {
+              submitter.removeAttribute("formenctype");
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("uses text encoding when requested", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (_action, options) => {
+              request = options;
+              return Promise.resolve(new Response());
+            };
+            const submitter = $("#overrideSubmit");
+            submitter.setAttribute("formenctype", "text/plain");
+            try {
+              $("#overrideForm").requestSubmit(submitter);
+              await sleep(20);
+              expect(await request.body.text()).to.equal(
+                "query=value\r\nchoice=save\r\n",
+              );
+            } finally {
+              submitter.removeAttribute("formenctype");
               window.fetch = originalFetch;
             }
           });
@@ -81,6 +327,19 @@
     </script>
   </head>
   <body>
+    <form
+      id="namedForm"
+      action="/named"
+      method="post"
+      enctype="multipart/form-data"
+      target="_self"
+    >
+      <input type="hidden" name="target" value="report" />
+      <input type="hidden" name="method" value="manual" />
+      <input type="hidden" name="enctype" value="custom" />
+      <input type="hidden" name="action" value="save" />
+      <input type="hidden" name="getAttribute" value="included" />
+    </form>
     <form action="https://httpbin.org/get" method="get">
       <label for="name">Enter your name: </label>
       <input type="text" name="name" id="name" required value="test" />
@@ -112,5 +371,22 @@
     <form id="defaultForm">
       <input aria-label="Query" name="query" value="router" />
     </form>
+    <form id="overrideForm" action="/ignored" method="get">
+      <input name="query" value="value" />
+      <button
+        id="overrideSubmit"
+        name="choice"
+        value="save"
+        formaction="/override"
+        formmethod="post"
+      >
+        Save
+      </button>
+    </form>
+    <dialog id="dialog">
+      <form id="dialogForm" method="dialog">
+        <button id="dialogSubmit" value="closed">Close</button>
+      </form>
+    </dialog>
   </body>
 </html>

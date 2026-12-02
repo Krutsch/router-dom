@@ -7,6 +7,7 @@ export default class Router {
     private readonly routeRegistry;
     private readonly orchestrator;
     private readonly navigation;
+    private readonly detachBrowser;
     constructor(routes: [RouteParam, ...RouteParam[]], options?: Options);
     get routes(): readonly [Route, ...Route[]];
     get oldRoute(): undefined | string;

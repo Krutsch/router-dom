@@ -51,9 +51,10 @@ or via CDN:
 
 router-dom uses the browser Navigation API as its routing mechanism. It requires
 `window.navigation`, `Navigation.navigate()`, `NavigateEvent.intercept()`, and
-`URLPattern`; there is no History API routing fallback. External links,
-downloads, modified clicks, and hash-only links keep their native browser
-behavior.
+`URLPattern`; there is no History API routing fallback. Unmatched URLs,
+external links, downloads, modified clicks, and hash-only links keep their
+native browser behavior. Links respect the document's `<base href>` and
+`<base target>`.
 
 Route paths use native URLPattern pathname syntax, including named params such
 as `/users/:id` and optional params such as `/users/:id?`. URLPattern is also
@@ -62,6 +63,9 @@ used by the exported `compileRoutes` and `resolveRoute` helpers.
 State passed to `go` or a `data` anchor is stored on the navigation entry and is
 available to lifecycle hooks as `state`. It can also be read with
 `navigation.currentEntry.getState()`.
+
+Call `router.destroy()` to stop routing and release the active router's link,
+navigation, and form interception.
 
 ### Events
 
@@ -75,6 +79,16 @@ You can also specifiy one-level of children.<br> One more interesting property i
 Scroll positions are stored per Navigation API history entry (`navigation.currentEntry.key`, which survives reloads) and persisted in `sessionStorage` under `router-scroll`. New navigations always start on top, traversal (back/forward) restores the position of that entry, and reloads stay with the browser's own restoration (`history.scrollRestoration` is left at `auto`), so SSR pages do not flash. BFCache restores are never touched. Restoration keeps correcting while late-rendered content grows and aborts as soon as the user scrolls. No consumer setup is required; `scrollBehavior` only applies to the top reset of new navigations.
 The second argument is the optional object options: it can take a general errorHandler, a formHandler, a fetchOptions for the form and the scrollBehavior. Set `viewTransitions: true` to wrap client-side route DOM commits in `document.startViewTransition()` when available. If there is a formHandler, form submits will handled via attributes on the form element and fetch.
 
+Idle template prefetch requests use low network priority. Navigation reuses a matching in-flight prefetch instead of issuing a second request, so that request retains its original priority.
+
+View transitions and smooth top resets are skipped when the user requests reduced motion. On client-side navigation, the router updates the document title from the route's `title` or the new view's first `h1`, and focuses `[data-router-focus]`, the first `h1`, or the outlet, in that order. Initial rendering and SSR adoption do not move focus. Set `focusOnNavigate: false` to manage focus in `afterEnter` instead. Provide a `title` for views without an `h1`.
+
+When `formHandler` is enabled, GET form fields are serialized into the action URL and POST forms use their declared encoding (URL-encoded by default). The activated submitter's name, value, and form overrides are honored. Canceled submissions do not send a fetch request. Dialog forms and forms targeting another browsing context retain native behavior. `fetchOptions` overrides the generated fetch options.
+
+### Template safety
+
+Route `element` strings and `templateUrl` responses are parsed as HTML and must be trusted. Do not interpolate user-provided content into them. For untrusted markup, sanitize it before supplying a DOM node, for example with `DOMPurify.sanitize(input, { RETURN_DOM_FRAGMENT: true })`; use a sanitizer configured for your application's allowed elements and attributes and sanitize server-rendered output as well. Verify the rendering dependency's Trusted Types compatibility before enforcing a Trusted Types policy.
+
 ```js
 const router = new Router([
   {
@@ -84,6 +98,7 @@ const router = new Router([
   {
     path: "/about",
     templateUrl: "/about.html",
+    title: "About",
     leave: ({ from, to, params, state }) => {},
   },
   {

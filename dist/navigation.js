@@ -7,14 +7,21 @@ export function setupNavigation(nextCallbacks) {
         typeof NavigateEvent.prototype.intercept !== "function") {
         throw new Error("router-dom requires the Navigation API");
     }
-    if (installedNavigations.has(navigationApi)) {
-        installedNavigations.set(navigationApi, nextCallbacks);
-        return navigationApi;
+    if (!installedNavigations.has(navigationApi)) {
+        navigationApi.addEventListener("navigate", handleNavigate);
+        document.addEventListener("click", handleAnchorClick);
     }
     installedNavigations.set(navigationApi, nextCallbacks);
-    navigationApi.addEventListener("navigate", handleNavigate);
-    document.addEventListener("click", handleAnchorClick);
-    return navigationApi;
+    return {
+        navigation: navigationApi,
+        detach() {
+            if (installedNavigations.get(navigationApi) !== nextCallbacks)
+                return;
+            installedNavigations.delete(navigationApi);
+            navigationApi.removeEventListener("navigate", handleNavigate);
+            document.removeEventListener("click", handleAnchorClick);
+        },
+    };
 }
 function handleNavigate(event) {
     if (!event.canIntercept ||
@@ -33,13 +40,16 @@ function handleNavigate(event) {
         return;
     }
     const navigationUrl = getNavigationUrl(destination, currentCallbacks.base);
+    if (!currentCallbacks.canRoute(navigationUrl.pathname))
+        return;
     const state = event.info === undefined ? event.destination.getState() : event.info;
-    if (navigationUrl !== destination.href) {
+    if (navigationUrl.href !== destination.href) {
         event.preventDefault();
-        void navigationNavigate(navigationUrl, state).catch(() => { });
+        void navigationNavigate(navigationUrl.href, state).catch(() => { });
         return;
     }
-    if (event.navigationType !== "traverse" && navigationUrl === location.href) {
+    if (event.navigationType !== "traverse" &&
+        navigationUrl.href === location.href) {
         event.preventDefault();
         return;
     }
@@ -64,15 +74,16 @@ function handleAnchorClick(event) {
     const currentCallbacks = installedNavigations.get(window.navigation);
     if (!currentCallbacks)
         return;
-    const href = anchor.getAttribute("href");
-    const target = anchor.getAttribute("target");
-    if (href === null ||
-        (target !== null && target !== "_self") ||
+    const target = anchor.target ||
+        document.querySelector("base[target]")?.getAttribute("target");
+    if (!anchor.hasAttribute("href") ||
+        (target && target.toLowerCase() !== "_self") ||
         anchor.hasAttribute("download")) {
         return;
     }
-    const destination = new URL(href, location.href);
-    if (destination.origin !== location.origin ||
+    const destination = URL.parse(anchor.href);
+    if (!destination ||
+        destination.origin !== location.origin ||
         !["http:", "https:"].includes(destination.protocol) ||
         (destination.hash &&
             destination.pathname === location.pathname &&
@@ -80,12 +91,14 @@ function handleAnchorClick(event) {
         return;
     }
     const navigationUrl = getNavigationUrl(destination, currentCallbacks.base);
-    if (navigationUrl === location.href) {
+    if (!currentCallbacks.canRoute(navigationUrl.pathname))
+        return;
+    if (navigationUrl.href === location.href) {
         event.preventDefault();
         return;
     }
     event.preventDefault();
-    void navigationNavigate(navigationUrl, currentCallbacks.getAnchorState(anchor)).catch(() => { });
+    void navigationNavigate(navigationUrl.href, currentCallbacks.getAnchorState(anchor)).catch(() => { });
 }
 function navigationNavigate(url, state) {
     const navigationApi = window.navigation;
@@ -104,10 +117,10 @@ function getNavigationUrl(destination, basePath) {
     if (!basePath ||
         destination.pathname === basePath ||
         destination.pathname.startsWith(`${basePath}/`)) {
-        return destination.href;
+        return destination;
     }
     const pathname = `${basePath}/${destination.pathname.replace(/^\/+/, "")}`;
-    return new URL(`${pathname}${destination.search}${destination.hash}`, destination.origin).href;
+    return new URL(`${pathname}${destination.search}${destination.hash}`, destination.origin);
 }
 function cloneState(state) {
     return state && typeof state === "object"

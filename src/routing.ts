@@ -101,6 +101,53 @@ export class RouteOrchestrator {
         if (!isCurrent()) return;
       }
 
+      let outlet = this.platform.outlet();
+      for (let depth = 1; depth < route.chain.length; depth++) {
+        const nestedOutlet = outlet?.querySelector("[data-outlet]");
+        if (!nestedOutlet) break;
+        outlet = nestedOutlet;
+      }
+      const heading = outlet?.querySelector("h1");
+      const title =
+        route.title ??
+        (!preserveScroll ? heading?.textContent?.trim() : undefined);
+      if (title) this.platform.document.title = title;
+      const isHMRUpdate =
+        event !== undefined &&
+        !(event instanceof NavigateEvent) &&
+        this.platform.isHMR();
+      if (
+        !adopt &&
+        !preserveScroll &&
+        !isHMRUpdate &&
+        this.getOptions().focusOnNavigate !== false
+      ) {
+        const document = this.platform.document;
+        for (const target of [
+          outlet?.querySelector("[data-router-focus]"),
+          heading,
+          outlet,
+        ]) {
+          if (!(target instanceof HTMLElement)) continue;
+          const needsTabIndex =
+            !target.hasAttribute("tabindex") && target.tabIndex < 0;
+          if (needsTabIndex) target.setAttribute("tabindex", "-1");
+
+          const previousFocus = document.activeElement;
+          target.focus({ preventScroll: true });
+          if (!isCurrent()) return;
+          if (
+            document.activeElement === target ||
+            document.activeElement !== previousFocus
+          ) {
+            break;
+          }
+          if (needsTabIndex && target.getAttribute("tabindex") === "-1") {
+            target.removeAttribute("tabindex");
+          }
+        }
+      }
+
       await route.afterEnter?.(props);
       if (!isCurrent()) return;
       this.oldRoute = to;

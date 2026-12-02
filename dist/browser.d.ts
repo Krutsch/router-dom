@@ -20,4 +20,4 @@ export declare function createBrowserPlatform(): BrowserPlatform;
 export interface BrowserRouterLike {
     options: RouterOptions;
 }
-export declare function attachBrowserShell(router: BrowserRouterLike, platform: BrowserPlatform): void;
+export declare function attachBrowserShell(router: BrowserRouterLike, platform: BrowserPlatform): () => void;

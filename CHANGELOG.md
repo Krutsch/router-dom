@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.0.0-rc.6 (unreleased)
+
+- let unmatched same-origin URLs navigate natively without rewriting them, and honor the document base URL and inherited link targets
+- release navigation, link, and form interception when the active router is destroyed without disrupting a replacement router
+- honor submitter values and overrides, serialize successful GET controls into the action URL, and preserve form settings when named controls shadow them
+- honor submit cancellation before sending a request, and leave dialog and non-self form submissions to the browser
+- use the declared POST encoding. Forms without an `enctype` now send `application/x-www-form-urlencoded` instead of multipart. Set `enctype="multipart/form-data"` for endpoints that require multipart
+- update titles and move focus within the active view, including nested routes. Set `focusOnNavigate: false` to manage focus in `afterEnter`
+- skip view transitions and smooth top resets under reduced motion, and restore history scroll positions instantly even with CSS `scroll-behavior: smooth`
+- use low network priority for idle template prefetch requests
+
 ## 4.0.0-rc.5 2026-09-07
 
 - resolve the Navigation API merge and keep navigation-entry state and abort signals
@@ -41,6 +52,25 @@
 - migrate client-side routing from the History API to the browser Navigation API
 - replace path-to-regexp with native URLPattern route matching
 - preserve lifecycle hooks, nested routes, forms, prefetching, scroll restoration, SSR adoption, and View Transitions
+
+## 3.3.12 2026-12-02
+
+- preserve form submission settings when fields are named `target`, `method`, `enctype`, or `action`
+- leave submissions with an empty `target` or `formtarget` to the browser when a non-self `<base target>` is set
+- reset scroll instantly under reduced motion and restore history scroll positions without animation, even with CSS `scroll-behavior: smooth`
+- fall back to the route heading or outlet when the preferred focus target cannot receive focus
+
+## 3.3.11 2026-12-02
+
+- honor submitter overrides, serialize GET fields into the action URL, and leave dialog and non-self submissions to the browser
+- use the declared POST encoding. Forms without an `enctype` now send `application/x-www-form-urlencoded` instead of multipart. Set `enctype="multipart/form-data"` for endpoints that require multipart
+- update titles and move focus on client-side navigation. Set `focusOnNavigate: false` to manage focus in `afterEnter`
+- respect reduced motion for scroll resets and view transitions, and restore history scroll positions without animation
+- use low network priority for idle template prefetch requests
+
+## 3.3.10 2026-11-16
+
+- match Unicode and spaces in static route segments against browser-encoded pathnames using native `TextEncoder`, while preserving raw programmatic paths, existing percent escapes, and single-pass parameter decoding
 
 ## 3.3.9 2026-10-30
 

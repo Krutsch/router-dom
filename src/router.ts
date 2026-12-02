@@ -21,6 +21,7 @@ export default class Router {
   private readonly routeRegistry: RouteRegistry<RouteParam>;
   private readonly orchestrator: RouteOrchestrator;
   private readonly navigation: Navigation;
+  private readonly detachBrowser: () => void;
 
   constructor(routes: [RouteParam, ...RouteParam[]], options: Options = {}) {
     this.routeRegistry = new RouteRegistry(routes, this.platform.base);
@@ -53,8 +54,10 @@ export default class Router {
       () => this.options,
     );
 
-    this.navigation = setupNavigation({
+    const { navigation, detach: detachNavigation } = setupNavigation({
       base: this.platform.base,
+      canRoute: (pathname) =>
+        this.routeRegistry.resolve(pathname) !== undefined,
       onNavigate: (url, event, state) =>
         this.doRouting(url, event, false, state, event.signal),
       getAnchorState: (anchor) => {
@@ -65,7 +68,12 @@ export default class Router {
       },
     });
 
-    attachBrowserShell(this, this.platform);
+    this.navigation = navigation;
+    const detachShell = attachBrowserShell(this, this.platform);
+    this.detachBrowser = () => {
+      detachShell();
+      detachNavigation();
+    };
     this.orchestrator.prefetch(
       this.routeRegistry.routes,
       initialRoute,
@@ -123,6 +131,7 @@ export default class Router {
 
   destroy() {
     this.orchestrator.destroy();
+    this.detachBrowser();
   }
 
   go(path: string, state: LooseObject = {}, params = "") {

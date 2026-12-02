@@ -13,7 +13,7 @@ export interface RenderableRoute {
 }
 
 export interface TemplateLoader {
-  load(route: TemplateRoute): Promise<string>;
+  load(route: TemplateRoute, prefetch?: boolean): Promise<string>;
 }
 
 export interface RenderAdapter {
@@ -42,7 +42,10 @@ export function createTemplateLoader(
 ): TemplateLoader {
   const cache = new Map<string, TemplateCache>();
 
-  const loadCached = (route: TemplateRoute): Promise<string> => {
+  const loadCached = (
+    route: TemplateRoute,
+    prefetch: boolean,
+  ): Promise<string> => {
     const templateUrl = route.templateUrl!;
     let entry = cache.get(templateUrl);
     if (entry?.html !== undefined) return Promise.resolve(entry.html);
@@ -53,7 +56,7 @@ export function createTemplateLoader(
     }
 
     if (!entry.promise) {
-      entry.promise = loadTemplate(fetcher, route.templateUrl!)
+      entry.promise = loadTemplate(fetcher, route.templateUrl!, prefetch)
         .then((template) => {
           entry!.html = template;
           return template;
@@ -67,17 +70,24 @@ export function createTemplateLoader(
   };
 
   return {
-    load(route) {
+    load(route, prefetch = false) {
       if (isHMR()) {
-        return loadTemplate(fetcher, route.templateUrl!);
+        return loadTemplate(fetcher, route.templateUrl!, prefetch);
       }
-      return loadCached(route);
+      return loadCached(route, prefetch);
     },
   };
 }
 
-async function loadTemplate(fetcher: Fetcher, templateUrl: string) {
-  const response = await fetcher(templateUrl);
+async function loadTemplate(
+  fetcher: Fetcher,
+  templateUrl: string,
+  prefetch: boolean,
+) {
+  const response = await fetcher(
+    templateUrl,
+    prefetch ? { priority: "low" } : undefined,
+  );
   if (!response.ok) {
     throw new Error(
       `Failed to load route template "${templateUrl}": ${response.status} ${response.statusText}`.trim(),
@@ -150,7 +160,9 @@ export class RouteRenderer {
   }
 
   prefetch(route: TemplateRoute) {
-    return route.templateUrl ? this.templates.load(route) : Promise.resolve("");
+    return route.templateUrl
+      ? this.templates.load(route, true)
+      : Promise.resolve("");
   }
 }
 
@@ -181,7 +193,11 @@ export function createHydroRenderAdapter(document: Document): RenderAdapter {
       render(copy, where, false);
     },
     supportsViewTransitions() {
-      return typeof viewTransitionDocument.startViewTransition === "function";
+      return (
+        typeof viewTransitionDocument.startViewTransition === "function" &&
+        !document.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)")
+          .matches
+      );
     },
     async commitWithViewTransition(update) {
       const transition = viewTransitionDocument.startViewTransition!(update);

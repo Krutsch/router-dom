@@ -66,7 +66,7 @@
             expect(entryKey()).to.equal(first);
           });
 
-          it("resets new entries to the top and restores traversed ones", async () => {
+          it("restores traversed positions instantly even with smooth CSS", async () => {
             const router = new Router([
               { path: "/trav-a", element: tall("A") },
               { path: "/trav-b", element: tall("B") },
@@ -83,15 +83,22 @@
             await routing;
             expect(scrollY).to.equal(0);
 
-            routing = waitForRouting();
-            traverse("back");
-            await routing;
-            expect(scrollY).to.equal(500);
+            const style = document.documentElement.style;
+            const originalScrollBehavior = style.scrollBehavior;
+            style.scrollBehavior = "smooth";
+            try {
+              routing = waitForRouting();
+              traverse("back");
+              await routing;
+              expect(scrollY).to.equal(500);
 
-            routing = waitForRouting();
-            traverse("forward");
-            await routing;
-            expect(scrollY).to.equal(0);
+              routing = waitForRouting();
+              traverse("forward");
+              await routing;
+              expect(scrollY).to.equal(0);
+            } finally {
+              style.scrollBehavior = originalScrollBehavior;
+            }
           });
 
           it("does not overwrite a traversed position with Safari's intermediate scroll", async () => {
@@ -201,7 +208,14 @@
             await sleep(50);
 
             const key = entryKey();
-            dispatchEvent(new Event("pagehide"));
+            const socket = window.__WDS_WEB_SOCKET__?.webSocket;
+            const close = socket?.close;
+            try {
+              if (socket) socket.close = () => {};
+              dispatchEvent(new Event("pagehide"));
+            } finally {
+              if (socket) socket.close = close;
+            }
 
             // The key survives a reload, so the new document finds this position.
             expect(storedPositions()[key]).to.deep.equal([0, 550]);
