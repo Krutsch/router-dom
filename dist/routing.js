@@ -60,6 +60,26 @@ export class RouteOrchestrator {
                 if (!isCurrent())
                     return;
             }
+            const outlet = this.platform.outlet();
+            const heading = outlet?.querySelector("h1");
+            const title = route.title ??
+                (!preserveScroll ? heading?.textContent?.trim() : undefined);
+            if (title)
+                this.platform.document.title = title;
+            if (!adopt &&
+                !preserveScroll &&
+                !isHMRUpdate &&
+                this.getOptions().focusOnNavigate !== false) {
+                const target = outlet?.querySelector("[data-router-focus]") ??
+                    heading ??
+                    outlet;
+                if (target instanceof HTMLElement) {
+                    if (!target.hasAttribute("tabindex") && target.tabIndex < 0) {
+                        target.setAttribute("tabindex", "-1");
+                    }
+                    target.focus({ preventScroll: true });
+                }
+            }
             await route.afterEnter?.(props);
             if (!isCurrent())
                 return;

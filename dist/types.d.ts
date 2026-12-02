@@ -2,6 +2,7 @@ import type { ResolvedRoute, RouteDefinition } from "./routes.js";
 export interface RouteBasic {
     templateUrl?: string;
     element?: Node | string;
+    title?: string;
     leave?(routingProps: RoutingProps): Promise<any> | void;
     beforeEnter?(routingProps: RoutingProps): Promise<any> | void;
     afterEnter?(routingProps: RoutingProps): Promise<any> | void;
@@ -20,6 +21,7 @@ export interface RouterOptions {
     scrollBehavior?: ScrollBehavior;
     fetchOptions?: RequestInit;
     viewTransitions?: boolean;
+    focusOnNavigate?: boolean;
 }
 export interface RoutingProps {
     from: string;

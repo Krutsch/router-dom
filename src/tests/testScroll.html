@@ -196,7 +196,14 @@
             scrollTo(0, 550);
             await sleep(50);
 
-            dispatchEvent(new Event("pagehide"));
+            const socket = window.__WDS_WEB_SOCKET__?.webSocket;
+            const close = socket?.close;
+            try {
+              if (socket) socket.close = () => {};
+              dispatchEvent(new Event("pagehide"));
+            } finally {
+              if (socket) socket.close = close;
+            }
 
             // Reloads are restored by the browser itself, before the first paint.
             expect(history.scrollRestoration).to.equal("auto");

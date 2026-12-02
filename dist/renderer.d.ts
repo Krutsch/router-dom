@@ -7,7 +7,7 @@ export interface RenderableRoute {
     pathname: string;
 }
 export interface TemplateLoader {
-    load(route: TemplateRoute): Promise<string>;
+    load(route: TemplateRoute, prefetch?: boolean): Promise<string>;
 }
 export interface RenderAdapter {
     findOutlet(where: Element): Element | null;

@@ -93,7 +93,14 @@ export function createBrowserPlatform(): BrowserPlatform {
         return;
       }
 
-      scrollTo({ top: 0, left: 0, behavior: isTraversal ? "auto" : behavior });
+      const reducedMotion = browserWindow.matchMedia?.(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      scrollTo({
+        top: 0,
+        left: 0,
+        behavior: isTraversal || reducedMotion ? "auto" : behavior,
+      });
     },
     restoreInitialScroll() {
       scroll.cancel();
@@ -438,6 +445,7 @@ class BrowserShell {
     this.registeredElements.add(anchor);
 
     anchor.addEventListener("click", (event: MouseEvent) => {
+      if (!this.router) return;
       const href = anchor.getAttribute("href");
       const target = anchor.getAttribute("target");
       if (
@@ -491,17 +499,67 @@ class BrowserShell {
 
     form.addEventListener("submit", (event) => {
       const router = this.router;
-      if (!router || !router.options.formHandler) return;
+      if (!router || !router.options.formHandler || event.defaultPrevented)
+        return;
+
+      const submitter = event.submitter as
+        | HTMLButtonElement
+        | HTMLInputElement
+        | null;
+      const method = (
+        submitter?.hasAttribute("formmethod")
+          ? submitter.formMethod
+          : form.method
+      ).toUpperCase();
+      const enctype = submitter?.hasAttribute("formenctype")
+        ? submitter.formEnctype
+        : form.enctype;
+      const target = submitter?.hasAttribute("formtarget")
+        ? submitter.formTarget
+        : form.target ||
+          this.platform.document
+            .querySelector("base[target]")
+            ?.getAttribute("target") ||
+          "";
+      if (method === "DIALOG" || (target && target.toLowerCase() !== "_self"))
+        return;
+
       event.preventDefault();
 
-      const action = form.action;
-      const method = form.method.toUpperCase();
+      const action = new URL(
+        submitter?.hasAttribute("formaction")
+          ? submitter.formAction
+          : form.action,
+      );
+      const data = new FormData(form, submitter);
+      const params = new URLSearchParams();
+      for (const [name, value] of data) {
+        params.append(
+          name.replace(/\r\n|\r|\n/g, "\r\n"),
+          (typeof value === "string" ? value : value.name).replace(
+            /\r\n|\r|\n/g,
+            "\r\n",
+          ),
+        );
+      }
+      if (method === "GET") action.search = params.toString();
+      const body =
+        enctype === "multipart/form-data"
+          ? data
+          : enctype === "text/plain"
+            ? new Blob(
+                [
+                  [...params]
+                    .map(([name, value]) => `${name}=${value}\r\n`)
+                    .join(""),
+                ],
+                { type: "text/plain;charset=UTF-8" },
+              )
+            : params;
       this.platform
-        .fetch(action, {
+        .fetch(action.href, {
           method,
-          ...(!["HEAD", "GET"].includes(method)
-            ? { body: new FormData(form) }
-            : {}),
+          ...(!["HEAD", "GET"].includes(method) ? { body } : {}),
           ...router.options.fetchOptions,
         })
         .then((response) => router.options.formHandler!(response, event))

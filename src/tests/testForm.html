@@ -69,10 +69,138 @@
               );
               await sleep(20);
 
-              expect(request.action).to.equal($("#defaultForm").action);
+              const expected = new URL($("#defaultForm").action);
+              expected.search = "query=router";
+              expect(request.action).to.equal(expected.href);
               expect(request.options.method).to.equal("GET");
               expect(request.options).not.to.have.property("body");
             } finally {
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("includes the submitter and respects its action and method", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (action, options) => {
+              request = { action, options };
+              return Promise.resolve(new Response());
+            };
+            try {
+              $("#overrideForm").requestSubmit($("#overrideSubmit"));
+              await sleep(20);
+              expect(new URL(request.action).pathname).to.equal("/override");
+              expect(request.options.method).to.equal("POST");
+              expect(request.options.body.get("query")).to.equal("value");
+              expect(request.options.body.get("choice")).to.equal("save");
+              expect(request.options.body).to.be.instanceOf(URLSearchParams);
+            } finally {
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("serializes successful GET controls and the submitter", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (action, options) => {
+              request = { action, options };
+              return Promise.resolve(new Response());
+            };
+            const submitter = $("#overrideSubmit");
+            submitter.setAttribute("formmethod", "get");
+            submitter.setAttribute("formaction", "/override?old=discarded");
+            try {
+              $("#overrideForm").requestSubmit(submitter);
+              await sleep(20);
+              const url = new URL(request.action);
+              expect(url.pathname).to.equal("/override");
+              expect([...url.searchParams]).to.deep.equal([
+                ["query", "value"],
+                ["choice", "save"],
+              ]);
+              expect(request.options.method).to.equal("GET");
+              expect(request.options).not.to.have.property("body");
+            } finally {
+              submitter.setAttribute("formmethod", "post");
+              submitter.setAttribute("formaction", "/override");
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("leaves dialog forms to the browser", () => {
+            const dialog = $("#dialog");
+            dialog.showModal();
+            $("#dialogForm").requestSubmit($("#dialogSubmit"));
+            expect(dialog.open).to.be.false;
+            expect(dialog.returnValue).to.equal("closed");
+          });
+
+          it("leaves non-self targets and cancelled submissions to the browser", () => {
+            const form = $("#overrideForm");
+            const submitter = $("#overrideSubmit");
+            submitter.setAttribute("formtarget", "_blank");
+            const targeted = new SubmitEvent("submit", {
+              cancelable: true,
+              submitter,
+            });
+            let routerPrevented;
+            form.addEventListener(
+              "submit",
+              (event) => {
+                routerPrevented = event.defaultPrevented;
+                event.preventDefault();
+              },
+              { once: true },
+            );
+            form.dispatchEvent(targeted);
+            expect(routerPrevented).to.be.false;
+            submitter.removeAttribute("formtarget");
+            const cancelled = new SubmitEvent("submit", {
+              cancelable: true,
+              submitter,
+            });
+            cancelled.preventDefault();
+            form.dispatchEvent(cancelled);
+            expect(window.form).to.be.undefined;
+          });
+
+          it("uses multipart encoding when requested", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (_action, options) => {
+              request = options;
+              return Promise.resolve(new Response());
+            };
+            const submitter = $("#overrideSubmit");
+            submitter.setAttribute("formenctype", "multipart/form-data");
+            try {
+              $("#overrideForm").requestSubmit(submitter);
+              await sleep(20);
+              expect(request.body).to.be.instanceOf(FormData);
+              expect(request.body.get("choice")).to.equal("save");
+            } finally {
+              submitter.removeAttribute("formenctype");
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("uses text encoding when requested", async () => {
+            const originalFetch = window.fetch;
+            let request;
+            window.fetch = (_action, options) => {
+              request = options;
+              return Promise.resolve(new Response());
+            };
+            const submitter = $("#overrideSubmit");
+            submitter.setAttribute("formenctype", "text/plain");
+            try {
+              $("#overrideForm").requestSubmit(submitter);
+              await sleep(20);
+              expect(await request.body.text()).to.equal(
+                "query=value\r\nchoice=save\r\n",
+              );
+            } finally {
+              submitter.removeAttribute("formenctype");
               window.fetch = originalFetch;
             }
           });
@@ -112,5 +240,22 @@
     <form id="defaultForm">
       <input aria-label="Query" name="query" value="router" />
     </form>
+    <form id="overrideForm" action="/ignored" method="get">
+      <input name="query" value="value" />
+      <button
+        id="overrideSubmit"
+        name="choice"
+        value="save"
+        formaction="/override"
+        formmethod="post"
+      >
+        Save
+      </button>
+    </form>
+    <dialog id="dialog">
+      <form id="dialogForm" method="dialog">
+        <button id="dialogSubmit" value="closed">Close</button>
+      </form>
+    </dialog>
   </body>
 </html>

@@ -256,11 +256,119 @@
             }
           });
 
-          it("does not render a stale asynchronous navigation", async () => {
-            let releaseSlowRoute;
-            const slowRoute = new Promise((resolve) => {
-              releaseSlowRoute = resolve;
+          it("skips view transitions when reduced motion is requested", async () => {
+            const originalMatchMedia = window.matchMedia;
+            const originalDescriptor = Object.getOwnPropertyDescriptor(
+              document,
+              "startViewTransition",
+            );
+            let transitionCount = 0;
+            window.matchMedia = () => ({ matches: true });
+            Object.defineProperty(document, "startViewTransition", {
+              configurable: true,
+              value() {
+                transitionCount++;
+              },
             });
+            try {
+              router.changeOptions({ viewTransitions: true });
+              router.go("/a");
+              await sleep(50);
+              expect(transitionCount).to.equal(0);
+              expect($("[data-outlet]").textContent).to.include("a");
+            } finally {
+              window.matchMedia = originalMatchMedia;
+              if (originalDescriptor)
+                Object.defineProperty(
+                  document,
+                  "startViewTransition",
+                  originalDescriptor,
+                );
+              else Reflect.deleteProperty(document, "startViewTransition");
+            }
+          });
+
+          it("avoids smooth scroll resets under reduced motion", async () => {
+            const originalMatchMedia = window.matchMedia;
+            const originalScrollTo = window.scrollTo;
+            let behavior;
+            window.matchMedia = () => ({ matches: true });
+            window.scrollTo = (options) => {
+              behavior = options.behavior;
+            };
+            try {
+              router.changeOptions({ scrollBehavior: "smooth" });
+              await router.doRouting("/a");
+              expect(behavior).to.equal("auto");
+            } finally {
+              window.matchMedia = originalMatchMedia;
+              window.scrollTo = originalScrollTo;
+            }
+          });
+
+          it("updates the title and focuses the new view", async () => {
+            const originalTitle = document.title;
+            router = new Router([
+              { path: "/a", element: "<h1>First page</h1>" },
+              {
+                path: "/b",
+                title: "Second page title",
+                element: "<h1>Second page</h1>",
+              },
+            ]);
+            try {
+              await router.doRouting("/a");
+              expect(document.title).to.equal("First page");
+              expect(document.activeElement).to.equal($("[data-outlet] h1"));
+              await router.doRouting("/b");
+              expect(document.title).to.equal("Second page title");
+              expect(document.activeElement).to.equal($("[data-outlet] h1"));
+              router.changeOptions({ focusOnNavigate: false });
+              $("#home").focus();
+              await router.doRouting("/a");
+              expect(document.activeElement).to.equal($("#home"));
+            } finally {
+              document.title = originalTitle;
+            }
+          });
+
+          it("keeps an explicitly focused button in the tab order", async () => {
+            router = new Router([
+              {
+                path: "/a",
+                element:
+                  "<h1>Page</h1><button data-router-focus>Continue</button>",
+              },
+            ]);
+            await router.doRouting("/a");
+            const button = $("[data-router-focus]");
+            expect(document.activeElement).to.equal(button);
+            expect(button.hasAttribute("tabindex")).to.be.false;
+            expect(button.tabIndex).to.equal(0);
+          });
+
+          it("uses low priority for idle template prefetch", async () => {
+            const originalFetch = window.fetch;
+            let requestOptions;
+            window.fetch = (_url, options) => {
+              requestOptions = options;
+              return Promise.resolve(new Response("Prefetched"));
+            };
+            try {
+              router = new Router([
+                { path: "/prefetched", templateUrl: "/prefetched.html" },
+              ]);
+              await sleep(100);
+              expect(requestOptions?.priority).to.equal("low");
+            } finally {
+              router.destroy();
+              window.fetch = originalFetch;
+            }
+          });
+
+          it("does not render a stale asynchronous navigation", async () => {
+            const { promise: slowRoute, resolve: releaseSlowRoute } =
+              Promise.withResolvers();
             router = new Router([
               {
                 path: "/slow",

@@ -60,6 +60,16 @@ You can also specifiy one-level of children.<br> One more interesting property i
 Scroll positions are stored per history entry, like the browser does natively: every entry gets an internal `__routerScroll` key inside `history.state`, and its position is persisted in `sessionStorage` under `router-scroll`. New navigations always start on top, history traversal (back/forward) restores the position of that entry, and reloads are restored by the browser itself (`history.scrollRestoration` is handed back to `auto` on `pagehide`), so SSR pages do not flash. BFCache restores stay untouched. Restoration keeps correcting while late-rendered content grows and aborts as soon as the user scrolls. No consumer setup is required; `scrollBehavior` only applies to the top reset of new navigations.
 The second argument is the optional object options: it can take a general errorHandler, a formHandler, a fetchOptions for the form and the scrollBehavior. Set `viewTransitions: true` to wrap client-side route DOM commits in `document.startViewTransition()` when available. If there is a formHandler, form submits will handled via attributes on the form element and fetch.
 
+Idle template prefetch requests use low network priority. Navigation reuses a matching in-flight prefetch instead of issuing a second request, so that request retains its original priority.
+
+View transitions and smooth top resets are skipped when the user requests reduced motion. On client-side navigation, the router updates the document title from the route's `title` or the new view's first `h1`, and focuses `[data-router-focus]`, the first `h1`, or the outlet, in that order. Initial rendering and SSR adoption do not move focus. Set `focusOnNavigate: false` to manage focus in `afterEnter` instead. Provide a `title` for views without an `h1`.
+
+When `formHandler` is enabled, GET form fields are serialized into the action URL and POST forms use their declared encoding. The activated submitter's name, value, and form overrides are honored. Dialog forms and forms targeting another browsing context retain native behavior. `fetchOptions` overrides the generated fetch options.
+
+### Template safety
+
+Route `element` strings and `templateUrl` responses are parsed as HTML and must be trusted. Do not interpolate user-provided content into them. For untrusted markup, sanitize it before supplying a DOM node, for example with `DOMPurify.sanitize(input, { RETURN_DOM_FRAGMENT: true })`; use a sanitizer configured for your application's allowed elements and attributes and sanitize server-rendered output as well. Verify the rendering dependency's Trusted Types compatibility before enforcing a Trusted Types policy.
+
 ```js
 const router = new Router([
   {
@@ -69,6 +79,7 @@ const router = new Router([
   {
     path: "/about",
     templateUrl: "/about.html",
+    title: "About",
     leave: ({ from, to, params, state }) => {},
   },
   {

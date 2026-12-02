@@ -2,7 +2,7 @@ import { html, render } from "hydro-js";
 const outletSelector = "[data-outlet]";
 export function createTemplateLoader(fetcher, isHMR) {
     const cache = new Map();
-    const loadCached = (route) => {
+    const loadCached = (route, prefetch) => {
         const templateUrl = route.templateUrl;
         let entry = cache.get(templateUrl);
         if (entry?.html !== undefined)
@@ -12,7 +12,7 @@ export function createTemplateLoader(fetcher, isHMR) {
             cache.set(templateUrl, entry);
         }
         if (!entry.promise) {
-            entry.promise = loadTemplate(fetcher, route.templateUrl)
+            entry.promise = loadTemplate(fetcher, route.templateUrl, prefetch)
                 .then((template) => {
                 entry.html = template;
                 return template;
@@ -24,16 +24,16 @@ export function createTemplateLoader(fetcher, isHMR) {
         return entry.promise;
     };
     return {
-        load(route) {
+        load(route, prefetch = false) {
             if (isHMR()) {
-                return loadTemplate(fetcher, route.templateUrl);
+                return loadTemplate(fetcher, route.templateUrl, prefetch);
             }
-            return loadCached(route);
+            return loadCached(route, prefetch);
         },
     };
 }
-async function loadTemplate(fetcher, templateUrl) {
-    const response = await fetcher(templateUrl);
+async function loadTemplate(fetcher, templateUrl, prefetch) {
+    const response = await fetcher(templateUrl, prefetch ? { priority: "low" } : undefined);
     if (!response.ok) {
         throw new Error(`Failed to load route template "${templateUrl}": ${response.status} ${response.statusText}`.trim());
     }
@@ -89,7 +89,9 @@ export class RouteRenderer {
         });
     }
     prefetch(route) {
-        return route.templateUrl ? this.templates.load(route) : Promise.resolve("");
+        return route.templateUrl
+            ? this.templates.load(route, true)
+            : Promise.resolve("");
     }
 }
 export function createHydroRenderAdapter(document) {
@@ -111,7 +113,9 @@ export function createHydroRenderAdapter(document) {
             render(copy, where, false);
         },
         supportsViewTransitions() {
-            return typeof viewTransitionDocument.startViewTransition === "function";
+            return (typeof viewTransitionDocument.startViewTransition === "function" &&
+                !document.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)")
+                    .matches);
         },
         async commitWithViewTransition(update) {
             const transition = viewTransitionDocument.startViewTransition(update);

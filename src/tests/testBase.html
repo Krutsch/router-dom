@@ -18,6 +18,11 @@
       }
       const sleep = (time) =>
         new Promise((resolve) => setTimeout(resolve, time));
+      const waitForRouting = (navigate) =>
+        new Promise((resolve) => {
+          addEventListener("afterRouting", resolve, { once: true });
+          navigate();
+        });
       const publicState = () => {
         const { __routerScroll, ...state } = history.state ?? {};
         return state;
@@ -70,7 +75,7 @@
               },
             ]);
             router.go("/");
-            await sleep(50);
+            await router.doRouting(`${base}/`, undefined, false, true);
 
             delete window.leaveHome;
             delete window.leaveA;
@@ -212,8 +217,7 @@
 
           it("calls the lifecycle hooks  when navigating via click", async () => {
             const props = { from: "/", to: "/b/4", params: { id: "4" } };
-            $("#id").click();
-            await sleep(50);
+            await waitForRouting(() => $("#id").click());
 
             expect(window.leaveHome).to.deep.equal(props);
             expect(window.beforeEnterB).to.deep.equal(props);
@@ -229,8 +233,7 @@
 
           it("calls the lifecycle hooks  when navigating via browser API", async () => {
             const props = { from: "/", to: "/b/4", params: { id: "4" } };
-            history.back();
-            await sleep(50);
+            await waitForRouting(() => history.back());
 
             expect(window.leaveHome).to.deep.equal(props);
             expect(window.beforeEnterB).to.deep.equal(props);
@@ -263,8 +266,7 @@
                 },
               },
             );
-            $("#a").click();
-            await sleep(50);
+            await waitForRouting(() => $("#a").click());
             expect(window.err).to.equal("Route Error");
             delete window.err;
           });
