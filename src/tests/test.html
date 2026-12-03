@@ -5,10 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Router Tests</title>
     <script type="module">
-      import { hydro, $ } from "hydro-js";
+      import {
+        getAttributeBindings,
+        hydro,
+        reactive,
+        unset,
+        $,
+      } from "hydro-js";
       import { runTests } from "@web/test-runner-mocha";
       import { expect } from "@esm-bundle/chai";
       import Router from "/src/bundle.js";
+      import {
+        createHydroRenderAdapter,
+        RouteRenderer,
+      } from "/dist/renderer.js";
 
       const sleep = (time) =>
         new Promise((resolve) => setTimeout(resolve, time));
@@ -223,6 +233,40 @@
               } else {
                 Reflect.deleteProperty(document, "startViewTransition");
               }
+            }
+          });
+
+          it("discards reactive markup when a prepared transition is superseded", async () => {
+            const state = reactive("prepared");
+            const route = { element: `<p data-value="${state}"></p>` };
+            const outlet = document.createElement("main");
+            const dom = createHydroRenderAdapter(document);
+            let current = true;
+            let prepared;
+            const append = dom.append;
+            dom.append = (copy, content) => {
+              append(copy, content);
+              prepared = copy.firstElementChild;
+              expect(getAttributeBindings(prepared)).to.have.length(1);
+            };
+            dom.supportsViewTransitions = () => true;
+            dom.commitWithViewTransition = async (update) => {
+              current = false;
+              update();
+            };
+            const renderer = new RouteRenderer({ load: async () => "" }, dom);
+            try {
+              await renderer.render(
+                { chain: [route], pathname: "/cancelled" },
+                undefined,
+                outlet,
+                () => current,
+                true,
+              );
+              expect(getAttributeBindings(prepared)).to.have.length(0);
+              expect(outlet.childElementCount).to.equal(0);
+            } finally {
+              unset(state);
             }
           });
 

@@ -1,4 +1,4 @@
-import { html, render } from "hydro-js";
+import { discardRenderCandidate, html, render } from "hydro-js";
 
 const outletSelector = "[data-outlet]";
 
@@ -22,6 +22,7 @@ export interface RenderAdapter {
   append(outlet: Element, content: Node | string): void;
   clear(outlet: Element): void;
   commit(copy: Element, where: Element): void;
+  discard?(copy: Element): void;
   supportsViewTransitions(): boolean;
   commitWithViewTransition(update: () => void): Promise<void>;
 }
@@ -133,30 +134,44 @@ export class RouteRenderer {
     if (!isCurrent()) return;
 
     const copy = this.dom.clone(where);
-    let outlet = copy;
-    for (let index = 0; index < routeChain.length; index++) {
-      const content = templates[index];
-      if (content !== undefined) this.dom.append(outlet, content);
-      if (index === routeChain.length - 1) continue;
-
-      const nestedOutlet = this.dom.findOutlet(outlet);
-      if (!nestedOutlet) {
-        throw new Error(
-          `Route ${route.pathname} needs a nested ${outletSelector}`,
-        );
-      }
-      this.dom.clear(nestedOutlet);
-      outlet = nestedOutlet;
-    }
-
-    if (!viewTransitions || !this.dom.supportsViewTransitions()) {
+    let committed = false;
+    const commit = () => {
+      if (!isCurrent()) return;
+      committed = true;
       this.dom.commit(copy, where);
-      return;
-    }
+    };
+    try {
+      let outlet = copy;
+      for (let index = 0; index < routeChain.length; index++) {
+        const content = templates[index];
+        if (content !== undefined) this.dom.append(outlet, content);
+        if (index === routeChain.length - 1) continue;
 
-    await this.dom.commitWithViewTransition(() => {
-      if (isCurrent()) this.dom.commit(copy, where);
-    });
+        const nestedOutlet = this.dom.findOutlet(outlet);
+        if (!nestedOutlet) {
+          throw new Error(
+            `Route ${route.pathname} needs a nested ${outletSelector}`,
+          );
+        }
+        this.dom.clear(nestedOutlet);
+        outlet = nestedOutlet;
+      }
+
+      if (viewTransitions && this.dom.supportsViewTransitions()) {
+        await this.dom.commitWithViewTransition(commit);
+      } else {
+        commit();
+      }
+    } finally {
+      if (
+        !committed &&
+        templates.every(
+          (item) => item === undefined || typeof item === "string",
+        )
+      ) {
+        this.dom.discard?.(copy);
+      }
+    }
   }
 
   prefetch(route: TemplateRoute) {
@@ -192,6 +207,7 @@ export function createHydroRenderAdapter(document: Document): RenderAdapter {
     commit(copy, where) {
       render(copy, where, false);
     },
+    discard: discardRenderCandidate,
     supportsViewTransitions() {
       return (
         typeof viewTransitionDocument.startViewTransition === "function" &&
