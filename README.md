@@ -43,7 +43,7 @@ or via CDN:
 
 ## Dependencies
 
-[hydro-js](https://github.com/Krutsch/hydro-js): Renders the view. In order to pass state via an anchor element (data attribute), a mapping on the hydro object is needed.<br>
+[hydro-js](https://github.com/Krutsch/hydro-js) 2.x is required for rendering routes. To pass state through an anchor's `data` attribute, define the corresponding mapping on the `hydro` object.
 
 ## Documentation
 

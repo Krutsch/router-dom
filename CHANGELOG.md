@@ -1,6 +1,10 @@
 # Changelog
 
-## 4.0.0-rc.6 (unreleased)
+## 4.0.0-rc.7 2026-12-03
+
+- bump to hydro-js 2
+
+## 4.0.0-rc.6 2026-12-02
 
 - let unmatched same-origin URLs navigate natively without rewriting them, and honor the document base URL and inherited link targets
 - release navigation, link, and form interception when the active router is destroyed without disrupting a replacement router
@@ -52,6 +56,10 @@
 - migrate client-side routing from the History API to the browser Navigation API
 - replace path-to-regexp with native URLPattern route matching
 - preserve lifecycle hooks, nested routes, forms, prefetching, scroll restoration, SSR adoption, and View Transitions
+
+## 3.3.13 2026-12-03
+
+- bump to hydro-js 2
 
 ## 3.3.12 2026-12-02
 

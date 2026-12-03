@@ -15,6 +15,7 @@ export interface RenderAdapter {
     append(outlet: Element, content: Node | string): void;
     clear(outlet: Element): void;
     commit(copy: Element, where: Element): void;
+    discard?(copy: Element): void;
     supportsViewTransitions(): boolean;
     commitWithViewTransition(update: () => void): Promise<void>;
 }
