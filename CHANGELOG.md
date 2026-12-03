@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.13 2026-12-03
+
+- bump to hydro-js 2
+
 ## 3.3.12 2026-12-02
 
 - preserve form submission settings when fields are named `target`, `method`, `enctype`, or `action`
